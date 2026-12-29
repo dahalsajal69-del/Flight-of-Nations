@@ -1,6 +1,7 @@
 import { SoundEngine } from './audio';
 import { MockChatFeed, YouTubeChatFeed, type ChatFeedController } from './chat';
 import { COUNTRY_BY_CODE } from './countries';
+import { loadCustomSong } from './musicStore';
 import {
   preloadAllFlags,
   renderGameCanvas,
@@ -40,6 +41,7 @@ import {
 import type {
   AddedCountryInfo,
   Announcement,
+  ChatConnectionStatus,
   ChatMessage,
   ChatSource,
   GamePhase,
@@ -138,10 +140,13 @@ export class FlightOfNationsEngine {
   private renderPlanesBuffer: ActivePlaneRenderData[] = [];
   private cachedTop5Codes: Set<string> = new Set();
   private top5Dirty = true;
+  private cachedMapTheme = getMapTheme(1);
+  private renderDpr = 1;
   private voteState: VoteTrackerState;
   private chatFeed: ChatFeedController | null = null;
   private activeChatSource: ChatSource;
   private quotaNotice: QuotaNotice | null = null;
+  private chatStatus: ChatConnectionStatus = { state: 'idle', messagesReceived: 0 };
   private recentBufferedMessages: ChatMessage[] = [];
 
   // Entities & effects
@@ -226,6 +231,14 @@ export class FlightOfNationsEngine {
     this.running = true;
     preloadAllFlags();
     this.sound.unlock();
+    this.sound.setBgmVolume(this.settings.bgmVolume ?? 0.35);
+    if (this.settings.customSongName) {
+      void loadCustomSong().then((saved) => {
+        if (this.running && saved?.data) {
+          void this.sound.loadCustomMusic(saved.data);
+        }
+      });
+    }
     this.startVotePhase();
     this.startChatFeed(this.activeChatSource);
     this.lastFrameMs = performance.now();
@@ -267,6 +280,10 @@ export class FlightOfNationsEngine {
     return this.sound.getAudioStream();
   }
 
+  setBgmVolume(volume: number): void {
+    this.sound.setBgmVolume(volume);
+  }
+
   getHudSnapshot(): HudSnapshot {
     const phaseLabel =
       this.phase === 'vote'
@@ -280,7 +297,7 @@ export class FlightOfNationsEngine {
               : 'END';
     const visiblePlaneCount = this.planes.filter((p) => !p.isRemoving).length;
     const activePlaneCount = this.planes.filter((p) => !p.crashed && !p.isRemoving).length;
-    const mapTheme = getMapTheme(this.gameNumber);
+    const mapTheme = this.cachedMapTheme;
     return {
       phase: this.phase,
       phaseLabel,
@@ -305,6 +322,7 @@ export class FlightOfNationsEngine {
           ? this.announcement
           : null,
       quotaNotice: this.quotaNotice,
+      chatStatus: this.chatStatus,
       activeClipCount: this.activeClips.length,
       chatSource: this.activeChatSource,
       muted: false,
@@ -318,7 +336,15 @@ export class FlightOfNationsEngine {
         this.quotaNotice = notice;
         this.pushHud(true);
       },
+      onStatus: (status: ChatConnectionStatus) => {
+        this.chatStatus = status;
+        this.pushHud(true);
+      },
     };
+    this.chatStatus =
+      source === 'youtube'
+        ? { state: 'connecting', messagesReceived: 0, detail: 'Connecting...' }
+        : { state: 'idle', messagesReceived: 0 };
     this.chatFeed =
       source === 'youtube'
         ? new YouTubeChatFeed(this.settings.apiKey, this.settings.liveChatId, callbacks)
@@ -522,6 +548,7 @@ export class FlightOfNationsEngine {
     this.prevPlaneX.clear();
 
     // Rotate low-volume royalty-free BGM loop in sync with cycling map themes
+    this.cachedMapTheme = getMapTheme(this.gameNumber);
     this.sound.setBgmTrack(this.gameNumber);
 
     const roster = Array.from(this.voteState.activeRoster);
@@ -1302,7 +1329,7 @@ export class FlightOfNationsEngine {
   }
 
   private updateCamera(dt: number): void {
-    const viewW = this.canvas.width / (window.devicePixelRatio || 1);
+    const viewW = this.canvas.width / Math.max(1, this.renderDpr);
     const isRefocusing = this.leaderRefocusTimerSec > 0;
     const lerp = 1 - Math.exp(-(isRefocusing ? 6.8 : 3.4) * dt);
     const zoomLerp = 1 - Math.exp(-(this.raceTimeSec >= 15 ? 1.9 : 1.25) * dt);
@@ -1393,7 +1420,10 @@ export class FlightOfNationsEngine {
   }
 
   private render(): void {
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    // Cap DPR slightly lower while FFmpeg live encoding to keep 60fps smooth with lower GPU/CPU load
+    const maxDpr = this.settings.stream?.enabled ? 1.5 : 2;
+    const dpr = Math.min(window.devicePixelRatio || 1, maxDpr);
+    this.renderDpr = dpr;
     const cssW = this.canvas.clientWidth || 360;
     const cssH = this.canvas.clientHeight || 640;
     const targetW = Math.round(cssW * dpr);
@@ -1492,7 +1522,7 @@ export class FlightOfNationsEngine {
       raceTimeSec: this.raceTimeSec,
       gridBlend: this.gridBlend,
       effectivePlaneCount: this.effectivePlaneCount,
-      mapTheme: getMapTheme(this.gameNumber),
+      mapTheme: this.cachedMapTheme,
       camera: this.camera,
       planes: this.renderPlanesBuffer,
       crashEffects: this.crashEffects,
@@ -1504,7 +1534,8 @@ export class FlightOfNationsEngine {
 
   private pushHud(force = false): void {
     const now = performance.now();
-    if (!force && now - this.lastHudPushMs < 140) return;
+    // Slight throttle reduces React reconciliation overhead during high-FPS rendering & live encoding
+    if (!force && now - this.lastHudPushMs < 180) return;
     this.lastHudPushMs = now;
     this.onHudUpdate(this.getHudSnapshot());
   }

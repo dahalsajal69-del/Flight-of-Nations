@@ -18,11 +18,19 @@ export interface StreamStatusPayload {
   message?: string;
 }
 
+export interface ChatConnectionStatus {
+  state: 'idle' | 'connecting' | 'connected' | 'retrying' | 'error';
+  messagesReceived: number;
+  detail?: string;
+}
+
 export interface GameSettings {
   apiKey: string;
   liveChatId: string;
   chatSource: ChatSource;
   chatWindow: ChatWindowMode;
+  bgmVolume: number; // 0..1
+  customSongName: string | null;
   stream: StreamSettings;
 }
 
@@ -152,6 +160,7 @@ export interface HudSnapshot {
   rosterOverlay: RosterOverlayInfo | null;
   announcement: Announcement | null;
   quotaNotice: QuotaNotice | null;
+  chatStatus?: ChatConnectionStatus;
   activeClipCount: number;
   chatSource: ChatSource;
   muted: boolean;

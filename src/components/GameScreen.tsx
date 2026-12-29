@@ -123,10 +123,10 @@ export function GameScreen({ settings, onBack }: GameScreenProps) {
         {/* Minimal uncluttered HUD strictly kept inside top 14% clear zone & bottom <= 40px strip */}
         <div className="pointer-events-none absolute inset-0 flex flex-col justify-between">
           <div className="flex flex-col gap-1 px-2 pt-2">
-            {/* Single top bar: TWO items only — timer + total active planes */}
+            {/* Single top bar: timer + subtle YT chat dot + total active planes */}
             <header
               data-testid="top-bar"
-              className="flex items-center justify-between rounded-md bg-[#18122b]/72 backdrop-blur-sm border border-[#facc15]/40 px-2.5 py-1 text-[#fffaf0] hud-text-shadow"
+              className="flex items-center justify-between rounded-md bg-[#18122b]/84 border border-[#facc15]/40 px-2.5 py-1 text-[#fffaf0] hud-text-shadow"
             >
               <span
                 data-testid="phase-timer"
@@ -135,20 +135,37 @@ export function GameScreen({ settings, onBack }: GameScreenProps) {
                 {hud.phaseLabel} {hud.timerSeconds}s
               </span>
 
-              <span
-                data-testid="active-plane-count"
-                className="font-display text-base font-extrabold tabular-nums text-[#fffaf0] leading-none"
-              >
-                {hud.activePlaneCount}
-              </span>
+              <div className="flex items-center gap-2">
+                {hud.chatSource === 'youtube' && hud.chatStatus && hud.chatStatus.state !== 'idle' && (
+                  <span
+                    title={
+                      hud.chatStatus.detail ||
+                      `YouTube chat: ${hud.chatStatus.state} (${hud.chatStatus.messagesReceived} msgs)`
+                    }
+                    className={`h-2 w-2 rounded-full ${
+                      hud.chatStatus.state === 'connected'
+                        ? 'bg-emerald-400'
+                        : hud.chatStatus.state === 'error'
+                          ? 'bg-red-400'
+                          : 'bg-amber-300 animate-pulse'
+                    }`}
+                  />
+                )}
+                <span
+                  data-testid="active-plane-count"
+                  className="font-display text-base font-extrabold tabular-nums text-[#fffaf0] leading-none"
+                >
+                  {hud.activePlaneCount}
+                </span>
+              </div>
             </header>
 
-            {/* Compact semi-transparent Top 5 strip: flag + name + score (NO ISO codes, stays above planes) */}
+            {/* Compact semi-transparent Top 5 strip: flag + name + score (NO backdrop-blur for 60fps stream perf) */}
             {hud.top5.length > 0 && (
               <aside
                 aria-label="Top 5 Nations"
                 data-testid="top-5-box"
-                className="flex flex-wrap items-center justify-center gap-x-2.5 gap-y-0.5 rounded-md bg-[#18122b]/58 backdrop-blur-sm px-2 py-1 text-[9.5px] text-[#fffaf0] hud-text-shadow"
+                className="flex flex-wrap items-center justify-center gap-x-2.5 gap-y-0.5 rounded-md bg-[#18122b]/72 px-2 py-1 text-[9.5px] text-[#fffaf0] hud-text-shadow"
               >
                 {hud.top5.map((entry, idx) => (
                   <div

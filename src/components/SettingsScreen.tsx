@@ -1,5 +1,7 @@
-import { useEffect, useState } from 'react';
-import { ChevronDown, Eye, EyeOff, Radio } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { ChevronDown, Eye, EyeOff, Music, Radio, Volume2, X } from 'lucide-react';
+import { probeYouTubeChat } from '../game/chat';
+import { clearCustomSong, saveCustomSong } from '../game/musicStore';
 import { parseApiKeys } from '../game/rules';
 import {
   AUDIO_BITRATE_OPTIONS,
@@ -27,8 +29,44 @@ export function SettingsScreen({
   const [validationError, setValidationError] = useState<string | null>(null);
   const [showStreamKey, setShowStreamKey] = useState(false);
   const [showAdvancedStream, setShowAdvancedStream] = useState(false);
+  const [chatTestState, setChatTestState] = useState<{
+    loading: boolean;
+    ok?: boolean;
+    message?: string;
+  }>({ loading: false });
+  const [musicError, setMusicError] = useState<string | null>(null);
+  const songInputRef = useRef<HTMLInputElement | null>(null);
   const parsedKeys = parseApiKeys(settings.apiKey);
   const streamReadyInApp = isElectronStreamingAvailable();
+
+  const handleTestChat = async () => {
+    setChatTestState({ loading: true });
+    const result = await probeYouTubeChat(settings.apiKey, settings.liveChatId);
+    if (result.ok && result.resolvedLiveChatId && result.resolvedLiveChatId !== settings.liveChatId.trim()) {
+      onChange({ ...settings, liveChatId: result.resolvedLiveChatId });
+    }
+    setChatTestState({ loading: false, ok: result.ok, message: result.message });
+  };
+
+  const handlePickSong = async (file: File | null) => {
+    if (!file) return;
+    setMusicError(null);
+    try {
+      const saved = await saveCustomSong(file);
+      onChange({ ...settings, customSongName: saved.name });
+    } catch {
+      setMusicError('Could not save that audio file. Try an MP3, WAV, or OGG file.');
+    }
+    if (songInputRef.current) {
+      songInputRef.current.value = '';
+    }
+  };
+
+  const handleRemoveSong = async () => {
+    setMusicError(null);
+    await clearCustomSong();
+    onChange({ ...settings, customSongName: null });
+  };
 
   const updateField = <K extends keyof GameSettings>(key: K, value: GameSettings[K]) => {
     setValidationError(null);
@@ -199,31 +237,117 @@ export function SettingsScreen({
             </p>
           </div>
 
-          {/* Live chat ID */}
+          {/* Live chat ID (also accepts a YouTube Live URL or Video ID) */}
           <div className="space-y-1">
-            <label
-              htmlFor="live-chat-id"
-              className="block text-xs font-bold tracking-wide text-[#5a4654] uppercase"
-            >
-              Live chat ID
-            </label>
+            <div className="flex items-center justify-between gap-2">
+              <label
+                htmlFor="live-chat-id"
+                className="block text-xs font-bold tracking-wide text-[#5a4654] uppercase"
+              >
+                Live chat ID or URL
+              </label>
+              <button
+                type="button"
+                data-testid="test-chat-btn"
+                disabled={chatTestState.loading}
+                onClick={() => void handleTestChat()}
+                className="text-[11px] font-bold text-[#b45309] hover:text-[#92400e] disabled:opacity-50 cursor-pointer"
+              >
+                {chatTestState.loading ? 'Testing...' : 'Test chat'}
+              </button>
+            </div>
             <input
               id="live-chat-id"
               type="text"
               value={settings.liveChatId}
-              onChange={(e) => updateField('liveChatId', e.target.value)}
-              placeholder="Cg0KC..."
+              onChange={(e) => {
+                setChatTestState({ loading: false });
+                updateField('liveChatId', e.target.value);
+              }}
+              placeholder="Cg0KC... or https://youtube.com/live/..."
               autoComplete="off"
               spellCheck={false}
               className="w-full min-h-[42px] rounded-lg border border-[#d6c3b2] bg-white px-3 py-2 text-sm text-[#231927] placeholder:text-[#9c8890] focus:border-[#d97706] focus:outline-none focus:ring-2 focus:ring-[#f59e0b]/30"
             />
-            <p className="text-[11px] leading-snug text-[#695663]">
-              Find it via YouTube Data API{' '}
-              <span className="font-medium text-[#2c2135]">
-                videos?part=liveStreamingDetails&amp;id=VIDEO_ID
-              </span>{' '}
-              under <span className="font-medium text-[#2c2135]">activeLiveChatId</span>.
-            </p>
+            {chatTestState.message ? (
+              <p
+                role="status"
+                className={`text-[11px] font-semibold leading-snug ${
+                  chatTestState.ok ? 'text-[#15803d]' : 'text-[#b91c1c]'
+                }`}
+              >
+                {chatTestState.ok ? '✓ ' : '✕ '}
+                {chatTestState.message}
+              </p>
+            ) : (
+              <p className="text-[11px] leading-snug text-[#695663]">
+                Paste a <span className="font-medium text-[#2c2135]">Cg0KC...</span> live chat ID,
+                video ID, or YouTube live link.
+              </p>
+            )}
+          </div>
+
+          {/* Local Background Music + Volume Slider (plays on stream too) */}
+          <div className="rounded-lg border border-[#dfd0c0] bg-[#faf3e6]/70 px-3 py-2.5 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="flex items-center gap-1.5 text-xs font-bold tracking-wide text-[#231927] uppercase min-w-0">
+                <Music className="h-3.5 w-3.5 text-[#5a4654] shrink-0" />
+                <span className="truncate">
+                  {settings.customSongName ? settings.customSongName : 'Background music'}
+                </span>
+              </span>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <input
+                  ref={songInputRef}
+                  type="file"
+                  accept="audio/*,.mp3,.wav,.ogg,.m4a,.flac,.aac"
+                  className="hidden"
+                  onChange={(e) => void handlePickSong(e.target.files?.[0] ?? null)}
+                />
+                <button
+                  type="button"
+                  data-testid="add-song-btn"
+                  onClick={() => songInputRef.current?.click()}
+                  className="rounded-md border border-[#d6c3b2] bg-white px-2 py-1 text-[11px] font-bold text-[#231927] hover:bg-[#fff3d6] cursor-pointer"
+                >
+                  {settings.customSongName ? 'Change' : 'Add song'}
+                </button>
+                {settings.customSongName && (
+                  <button
+                    type="button"
+                    aria-label="Remove custom song"
+                    onClick={() => void handleRemoveSong()}
+                    className="rounded-md border border-[#d6c3b2] bg-white p-1 text-[#695663] hover:text-[#b91c1c] cursor-pointer"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <Volume2 className="h-3.5 w-3.5 text-[#5a4654] shrink-0" />
+              <input
+                type="range"
+                aria-label="Music volume"
+                data-testid="bgm-volume-slider"
+                min={0}
+                max={100}
+                step={1}
+                value={Math.round((settings.bgmVolume ?? 0.35) * 100)}
+                onChange={(e) => updateField('bgmVolume', Number(e.target.value) / 100)}
+                className="w-full accent-[#dc2626] cursor-pointer"
+              />
+              <span className="w-9 text-right text-[11px] font-bold text-[#5a4654] tabular-nums">
+                {Math.round((settings.bgmVolume ?? 0.35) * 100)}%
+              </span>
+            </div>
+
+            {musicError && (
+              <p role="alert" className="text-[11px] font-medium text-[#b91c1c]">
+                {musicError}
+              </p>
+            )}
           </div>
 
           {/* Minimal YouTube Live Stream (FFmpeg 9:16) section */}

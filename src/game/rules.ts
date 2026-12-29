@@ -41,10 +41,12 @@ export function isMessageInChatWindow(
   voteStartMs: number,
   nowMs: number,
 ): boolean {
+  // Tolerate minor client/server clock drift (up to +15s ahead) so real live chat messages are never dropped
+  const maxAllowedMs = nowMs + 15_000;
   if (windowMode === 'vote10') {
-    return msgTimestampMs >= voteStartMs && msgTimestampMs <= nowMs + 2000;
+    return msgTimestampMs >= voteStartMs - 1500 && msgTimestampMs <= maxAllowedMs;
   }
-  return msgTimestampMs >= nowMs - LAST_30_WINDOW_MS && msgTimestampMs <= nowMs + 2000;
+  return msgTimestampMs >= nowMs - LAST_30_WINDOW_MS && msgTimestampMs <= maxAllowedMs;
 }
 
 export interface VoteResult {
@@ -417,6 +419,40 @@ export function buildYouTubeChatUrl(
     parts.push(`pageToken=${encodeURIComponent(pageToken)}`);
   }
   return `https://www.googleapis.com/youtube/v3/liveChat/messages?${parts.join('&')}`;
+}
+
+/**
+ * Extracts an 11-character YouTube video ID if the user pasted a Watch/Live/Shorts URL
+ * or raw video ID into the "Live chat ID" field instead of a Cg0KC... liveChatId.
+ */
+export function extractYouTubeVideoId(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  if (/^[A-Za-z0-9_-]{11}$/.test(trimmed)) return trimmed;
+  try {
+    const url = new URL(trimmed.startsWith('http') ? trimmed : `https://${trimmed}`);
+    const host = url.hostname.replace(/^www\./, '').toLowerCase();
+    if (host === 'youtu.be') {
+      const id = url.pathname.replace(/^\/+/, '').split('/')[0];
+      return /^[A-Za-z0-9_-]{11}$/.test(id) ? id : null;
+    }
+    if (host.endsWith('youtube.com')) {
+      const vParam = url.searchParams.get('v');
+      if (vParam && /^[A-Za-z0-9_-]{11}$/.test(vParam)) return vParam;
+      const parts = url.pathname.split('/').filter(Boolean);
+      const markerIdx = parts.findIndex((p) => p === 'live' || p === 'shorts' || p === 'embed');
+      if (markerIdx >= 0 && parts[markerIdx + 1] && /^[A-Za-z0-9_-]{11}$/.test(parts[markerIdx + 1])) {
+        return parts[markerIdx + 1];
+      }
+    }
+  } catch {
+    // Not a URL
+  }
+  return null;
+}
+
+export function buildYouTubeVideoDetailsUrl(videoId: string, apiKey: string): string {
+  return `https://www.googleapis.com/youtube/v3/videos?part=liveStreamingDetails&id=${encodeURIComponent(videoId.trim())}&key=${encodeURIComponent(apiKey.trim())}`;
 }
 
 export const ALL_PLANES_AUDIO_WINDOW_SEC = 10;

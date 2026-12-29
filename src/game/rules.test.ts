@@ -336,6 +336,20 @@ test('stream quality presets strictly preserve 9:16 portrait ratio and normalize
   assert.equal(norm.audioBitrateKbps, 128);
 });
 
+test('extractYouTubeVideoId handles live URLs, watch URLs, youtu.be, raw video IDs, and ignores liveChatIds', async () => {
+  const { extractYouTubeVideoId, isMessageInChatWindow } = await import('./rules');
+  assert.equal(extractYouTubeVideoId('https://www.youtube.com/watch?v=dQw4w9WgXcQ&feature=share'), 'dQw4w9WgXcQ');
+  assert.equal(extractYouTubeVideoId('https://www.youtube.com/live/AbCdEf12345?si=abc'), 'AbCdEf12345');
+  assert.equal(extractYouTubeVideoId('https://youtu.be/XyZ98765432'), 'XyZ98765432');
+  assert.equal(extractYouTubeVideoId('AbCdEf12345'), 'AbCdEf12345');
+  assert.equal(extractYouTubeVideoId('Cg0KCkNpQ1J0c1V4'), null);
+
+  // Tolerates minor PC clock lag behind YouTube server clock
+  const now = 1_000_000;
+  assert.equal(isMessageInChatWindow(now + 8_000, 'last30', now - 5_000, now), true);
+  assert.equal(isMessageInChatWindow(now + 8_000, 'vote10', now - 5_000, now), true);
+});
+
 test('getMapTheme cycles smoothly through all themes across games', () => {
   assert.equal(MAP_THEMES.length, 4);
   assert.equal(getMapTheme(1).id, 'sunset');
