@@ -117,6 +117,7 @@ export class SoundEngine {
   private bgmVolume = 0.35; // 0..1 user slider (0.35 -> balanced beneath SFX/VO)
   private customSongBuffer: AudioBuffer | null = null;
   private customSongSource: AudioBufferSourceNode | null = null;
+  private customSongLoop = true;
   private hasCustomSong = false;
 
   // Rich continuous prop-plane flight bed
@@ -154,7 +155,15 @@ export class SoundEngine {
     }
   }
 
-  async loadCustomMusic(data: ArrayBuffer | null): Promise<boolean> {
+  setCustomSongLoop(loop: boolean): void {
+    this.customSongLoop = Boolean(loop);
+    if (this.customSongSource) {
+      this.customSongSource.loop = this.customSongLoop;
+    }
+  }
+
+  async loadCustomMusic(data: ArrayBuffer | null, loop = this.customSongLoop): Promise<boolean> {
+    this.customSongLoop = Boolean(loop);
     this.stopCustomMusic();
     if (!data || data.byteLength === 0) {
       this.hasCustomSong = false;
@@ -210,8 +219,13 @@ export class SoundEngine {
     this.stopCustomMusic();
     const src = this.ctx.createBufferSource();
     src.buffer = this.customSongBuffer;
-    src.loop = true;
+    src.loop = this.customSongLoop;
     src.connect(this.bgmGain);
+    src.onended = () => {
+      if (this.customSongSource === src) {
+        this.customSongSource = null;
+      }
+    };
     src.start(0);
     this.customSongSource = src;
   }

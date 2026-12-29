@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ChevronDown, Eye, EyeOff, Music, Radio, Volume2, X } from 'lucide-react';
+import { ChevronDown, Eye, EyeOff, Music, Radio, Repeat, Volume2, X } from 'lucide-react';
 import { probeYouTubeChat } from '../game/chat';
 import { clearCustomSong, saveCustomSong } from '../game/musicStore';
 import { parseApiKeys } from '../game/rules';
@@ -341,6 +341,23 @@ export function SettingsScreen({
               <span className="w-9 text-right text-[11px] font-bold text-[#5a4654] tabular-nums">
                 {Math.round((settings.bgmVolume ?? 0.35) * 100)}%
               </span>
+              {settings.customSongName && (
+                <button
+                  type="button"
+                  data-testid="loop-song-btn"
+                  aria-pressed={settings.customSongLoop}
+                  title={settings.customSongLoop ? 'Loop: On' : 'Loop: Off'}
+                  onClick={() => updateField('customSongLoop', !settings.customSongLoop)}
+                  className={`flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10px] font-bold cursor-pointer transition-colors ${
+                    settings.customSongLoop
+                      ? 'border-[#d97706] bg-[#fff3d6] text-[#92400e]'
+                      : 'border-[#d6c3b2] bg-white text-[#695663] hover:text-[#231927]'
+                  }`}
+                >
+                  <Repeat className="h-3 w-3" />
+                  Loop
+                </button>
+              )}
             </div>
 
             {musicError && (

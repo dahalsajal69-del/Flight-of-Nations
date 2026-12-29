@@ -31,6 +31,7 @@ export interface GameSettings {
   chatWindow: ChatWindowMode;
   bgmVolume: number; // 0..1
   customSongName: string | null;
+  customSongLoop: boolean;
   stream: StreamSettings;
 }
 

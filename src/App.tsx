@@ -23,6 +23,7 @@ const DEFAULT_SETTINGS: GameSettings = {
   chatWindow: 'last30',
   bgmVolume: 0.35,
   customSongName: null,
+  customSongLoop: true,
   stream: DEFAULT_STREAM_SETTINGS,
 };
 
@@ -40,6 +41,7 @@ function loadSavedSettings(): GameSettings {
       chatWindow: parsed.chatWindow === 'vote10' ? 'vote10' : 'last30',
       bgmVolume: Number.isFinite(rawVol) ? Math.max(0, Math.min(1, rawVol)) : 0.35,
       customSongName: typeof parsed.customSongName === 'string' && parsed.customSongName ? parsed.customSongName : null,
+      customSongLoop: typeof parsed.customSongLoop === 'boolean' ? parsed.customSongLoop : true,
       stream: normalizeStreamSettings(parsed.stream),
     };
   } catch {
@@ -65,6 +67,7 @@ export default function App() {
           chatWindow: settings.chatWindow,
           bgmVolume: settings.bgmVolume,
           customSongName: settings.customSongName,
+          customSongLoop: settings.customSongLoop,
           stream: settings.stream,
         }),
       );

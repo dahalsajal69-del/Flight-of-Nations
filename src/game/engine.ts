@@ -232,10 +232,11 @@ export class FlightOfNationsEngine {
     preloadAllFlags();
     this.sound.unlock();
     this.sound.setBgmVolume(this.settings.bgmVolume ?? 0.35);
+    this.sound.setCustomSongLoop(this.settings.customSongLoop ?? true);
     if (this.settings.customSongName) {
       void loadCustomSong().then((saved) => {
         if (this.running && saved?.data) {
-          void this.sound.loadCustomMusic(saved.data);
+          void this.sound.loadCustomMusic(saved.data, this.settings.customSongLoop ?? true);
         }
       });
     }
