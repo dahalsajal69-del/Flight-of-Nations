@@ -51,7 +51,7 @@ jobs:
         run: npm run lint
 
       - name: Build web bundle & Windows .exe (NSIS + portable with FFmpeg)
-        run: npm run electron:build
+        run: npx vite build && npx electron-builder --win --publish never
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: false
 
