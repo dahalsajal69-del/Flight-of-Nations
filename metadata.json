@@ -1,0 +1,6 @@
+{
+  "name": "Flight of Nations",
+  "description": "A live YouTube stream plane race game where viewers vote for countries in chat to launch planes, trigger slow-motion overtake replays, and climb the Top 5 leaderboard.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
