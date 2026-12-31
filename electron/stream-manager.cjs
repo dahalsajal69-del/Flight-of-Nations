@@ -27,6 +27,13 @@ function resolveFfmpegPath() {
 
   for (const candidate of candidates) {
     if (candidate && fs.existsSync(candidate)) {
+      if (process.platform !== 'win32') {
+        try {
+          fs.chmodSync(candidate, 0o755);
+        } catch {
+          // Read-only AppImage mounts already ship executable permissions
+        }
+      }
       return candidate;
     }
   }

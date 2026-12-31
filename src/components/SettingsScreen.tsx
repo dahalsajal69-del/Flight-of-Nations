@@ -293,7 +293,7 @@ export function SettingsScreen({
               <span className="flex items-center gap-1.5 text-xs font-bold tracking-wide text-[#231927] uppercase min-w-0">
                 <Music className="h-3.5 w-3.5 text-[#5a4654] shrink-0" />
                 <span className="truncate">
-                  {settings.customSongName ? settings.customSongName : 'Background music'}
+                  {settings.customSongName ? settings.customSongName : 'Game BGM (built-in)'}
                 </span>
               </span>
               <div className="flex items-center gap-1.5 shrink-0">

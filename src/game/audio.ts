@@ -46,7 +46,9 @@ interface BgmTrackDef {
   bass: number[];
 }
 
-// 4 upbeat royalty-free instrumental loops cycling cleanly across map themes
+const DEFAULT_BGM_URL = './music/bgm.mp3';
+
+// 4 upbeat royalty-free instrumental loops used only as fallback if ./music/bgm.mp3 is unavailable
 const BGM_TRACKS: BgmTrackDef[] = [
   // Track 0: Sunset Valley (Bright C Major adventure)
   {
@@ -110,15 +112,19 @@ export class SoundEngine {
   private lastOvertakeAt = 0;
   private gestureBound = false;
 
-  // Low-volume background music loop + optional custom user song state
+  // Hardcoded game BGM (./music/bgm.mp3) + optional custom user song override
   private bgmTimerId: number | null = null;
   private bgmStep = 0;
   private bgmTrackIndex = 0;
   private bgmVolume = 0.35; // 0..1 user slider (0.35 -> balanced beneath SFX/VO)
+  private defaultBgmBuffer: AudioBuffer | null = null;
+  private defaultBgmLoading = false;
+  private defaultBgmFailed = false;
   private customSongBuffer: AudioBuffer | null = null;
   private customSongSource: AudioBufferSourceNode | null = null;
   private customSongLoop = true;
   private hasCustomSong = false;
+  private usingDefaultBgm = false;
 
   // Rich continuous prop-plane flight bed
   private fleetOscA: OscillatorNode | null = null;
@@ -150,16 +156,65 @@ export class SoundEngine {
     const safe = Math.max(0, Math.min(1, Number.isFinite(volume) ? volume : 0.35));
     this.bgmVolume = safe;
     if (this.bgmGain && this.ctx) {
-      const targetGain = this.hasCustomSong ? safe * 0.72 : safe * 0.4;
+      const targetGain = this.hasCustomSong || this.usingDefaultBgm ? safe * 0.72 : safe * 0.4;
       this.bgmGain.gain.setTargetAtTime(targetGain, this.ctx.currentTime, 0.04);
     }
   }
 
   setCustomSongLoop(loop: boolean): void {
     this.customSongLoop = Boolean(loop);
-    if (this.customSongSource) {
+    if (this.customSongSource && this.hasCustomSong) {
       this.customSongSource.loop = this.customSongLoop;
     }
+  }
+
+  private ensureDefaultBgmLoaded(): void {
+    if (this.hasCustomSong || this.defaultBgmLoading || this.defaultBgmFailed) return;
+    if (!this.ctx) return;
+    if (this.defaultBgmBuffer) {
+      this.usingDefaultBgm = true;
+      this.stopBgmScheduler();
+      this.setBgmVolume(this.bgmVolume);
+      if (!this.customSongSource) {
+        this.startBgmBufferPlayback(this.defaultBgmBuffer, true);
+      }
+      return;
+    }
+
+    const ctx = this.ctx;
+    this.defaultBgmLoading = true;
+    fetch(DEFAULT_BGM_URL)
+      .then((res) => (res.ok ? res.arrayBuffer() : null))
+      .then((data) => (data && this.ctx === ctx ? ctx.decodeAudioData(data) : null))
+      .then((decoded) => {
+        if (this.ctx !== ctx) return;
+        if (!decoded) {
+          this.defaultBgmFailed = true;
+          if (!this.hasCustomSong) {
+            this.startBgmScheduler();
+          }
+          return;
+        }
+        this.defaultBgmBuffer = decoded;
+        if (!this.hasCustomSong) {
+          this.usingDefaultBgm = true;
+          this.stopBgmScheduler();
+          this.setBgmVolume(this.bgmVolume);
+          this.startBgmBufferPlayback(decoded, true);
+        }
+      })
+      .catch(() => {
+        if (this.ctx !== ctx) return;
+        this.defaultBgmFailed = true;
+        if (!this.hasCustomSong) {
+          this.startBgmScheduler();
+        }
+      })
+      .finally(() => {
+        if (this.ctx === ctx) {
+          this.defaultBgmLoading = false;
+        }
+      });
   }
 
   async loadCustomMusic(data: ArrayBuffer | null, loop = this.customSongLoop): Promise<boolean> {
@@ -168,9 +223,13 @@ export class SoundEngine {
     if (!data || data.byteLength === 0) {
       this.hasCustomSong = false;
       this.customSongBuffer = null;
+      this.usingDefaultBgm = Boolean(this.defaultBgmBuffer);
       this.setBgmVolume(this.bgmVolume);
       if (this.ctx) {
-        this.startBgmScheduler();
+        this.ensureDefaultBgmLoaded();
+        if (this.defaultBgmFailed) {
+          this.startBgmScheduler();
+        }
       }
       return false;
     }
@@ -187,16 +246,21 @@ export class SoundEngine {
       if (this.ctx !== ctx) return false;
       this.customSongBuffer = decoded;
       this.hasCustomSong = true;
+      this.usingDefaultBgm = false;
       this.stopBgmScheduler();
       this.setBgmVolume(this.bgmVolume);
-      this.startCustomMusicPlayback();
+      this.startBgmBufferPlayback(decoded, this.customSongLoop);
       return true;
     } catch {
       this.hasCustomSong = false;
       this.customSongBuffer = null;
+      this.usingDefaultBgm = Boolean(this.defaultBgmBuffer);
       this.setBgmVolume(this.bgmVolume);
       if (this.ctx) {
-        this.startBgmScheduler();
+        this.ensureDefaultBgmLoaded();
+        if (this.defaultBgmFailed) {
+          this.startBgmScheduler();
+        }
       }
       return false;
     }
@@ -214,12 +278,12 @@ export class SoundEngine {
     }
   }
 
-  private startCustomMusicPlayback(): void {
-    if (!this.ctx || !this.bgmGain || !this.customSongBuffer) return;
+  private startBgmBufferPlayback(buffer: AudioBuffer, loop: boolean): void {
+    if (!this.ctx || !this.bgmGain) return;
     this.stopCustomMusic();
     const src = this.ctx.createBufferSource();
-    src.buffer = this.customSongBuffer;
-    src.loop = this.customSongLoop;
+    src.buffer = buffer;
+    src.loop = loop;
     src.connect(this.bgmGain);
     src.onended = () => {
       if (this.customSongSource === src) {
@@ -252,7 +316,9 @@ export class SoundEngine {
         this.ctx.resume().catch(() => undefined);
       }
       this.preloadBuffers();
-      this.startBgmScheduler();
+      if (!this.hasCustomSong) {
+        this.ensureDefaultBgmLoaded();
+      }
       return;
     }
 
@@ -262,7 +328,9 @@ export class SoundEngine {
           this.ctx.resume().catch(() => undefined);
         }
         this.preloadBuffers();
-        this.startBgmScheduler();
+        if (!this.hasCustomSong) {
+          this.ensureDefaultBgmLoaded();
+        }
         return true;
       }
       const AudioCtx =
@@ -285,7 +353,8 @@ export class SoundEngine {
 
         // Low-balanced BGM bus so music sits cleanly behind plane SFX & voiceovers (and feeds FFmpeg stream!)
         const bgmGain = ctx.createGain();
-        bgmGain.gain.value = this.hasCustomSong ? this.bgmVolume * 0.72 : this.bgmVolume * 0.4;
+        bgmGain.gain.value =
+          this.hasCustomSong || this.usingDefaultBgm ? this.bgmVolume * 0.72 : this.bgmVolume * 0.4;
         bgmGain.connect(master);
 
         this.ctx = ctx;
@@ -294,9 +363,9 @@ export class SoundEngine {
         this.streamDest = streamDest;
         this.initEngineBed(ctx, master);
         if (this.hasCustomSong && this.customSongBuffer) {
-          this.startCustomMusicPlayback();
+          this.startBgmBufferPlayback(this.customSongBuffer, this.customSongLoop);
         } else {
-          this.startBgmScheduler();
+          this.ensureDefaultBgmLoaded();
         }
 
         if (ctx.state === 'suspended') {
@@ -332,9 +401,16 @@ export class SoundEngine {
   }
 
   private startBgmScheduler(): void {
-    if (this.hasCustomSong || this.bgmTimerId !== null || typeof window === 'undefined') return;
+    if (
+      this.hasCustomSong ||
+      this.usingDefaultBgm ||
+      this.bgmTimerId !== null ||
+      typeof window === 'undefined'
+    ) {
+      return;
+    }
     const scheduleBeat = () => {
-      if (this.hasCustomSong) {
+      if (this.hasCustomSong || this.usingDefaultBgm) {
         this.bgmTimerId = null;
         return;
       }
@@ -782,7 +858,11 @@ export class SoundEngine {
     this.stopBgmScheduler();
     this.stopCustomMusic();
     this.customSongBuffer = null;
+    this.defaultBgmBuffer = null;
+    this.defaultBgmLoading = false;
+    this.defaultBgmFailed = false;
     this.hasCustomSong = false;
+    this.usingDefaultBgm = false;
     try {
       this.fleetOscA?.stop();
       this.fleetOscB?.stop();
